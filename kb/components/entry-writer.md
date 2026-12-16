@@ -11,25 +11,27 @@ path: pyrite/storage/entry_writer.py
 owner: core
 ---
 
-The only module that publishes an entry file's bytes. It does not decide what the bytes are ([[file-operations]] does); it decides how they reach the disk without losing a concurrent change: compare the file with the bytes the change was computed on, replace it under a momentary lock, or refuse and write nothing.
+The only module that publishes an entry file's bytes. It does not decide what the bytes are ([[file-operations]] does); it decides how they reach disk without losing a concurrent change. Every write is rooted in the KB and goes through `KBFiles`, which refuses paths outside the root and unsafe links.
 
-The invariants it keeps are [[adr-0042]] decision 10 (writes are optimistic: merge against the base, lock only the instant of replace, and its amendments 10a), decision 12 (every write of an entry file goes through this path) and decision 13 (a create refuses an existing target). The module docstring states the behaviour in a KB outside git (no lock, `locked: false` in the result).
+The invariants it keeps are [[adr-0042]] decisions 10, 12 and 13: optimistic writes compare against the bytes the change was based on; every entry-file write uses the common path; creates refuse an existing target. A KB outside git is written without a momentary git lock and reports `locked: false`.
 
-## Public functions (line numbers on this branch)
+## Public functions
 
-- `publish_entry_text(path, text, *, expect, lock_timeout)` — `pyrite/storage/entry_writer.py:386`; replace `path` if it still holds `expect`, else `FileChanged` (nothing written); returns whether the replace ran under the lock
-- `create_entry_text(path, text)` — :139; write to a path that must not exist, `FileExistsError` if it does; exclusivity comes from the publishing call, never from an `exists()` check
-- `move_entry_text(src, expect, dst, text, *, lock_timeout)` — :211; publish `text` at `dst` (must not exist) and remove `src` (must still hold `expect`), as one write under one lock for both paths
-- `publish_exclusive(tmp, path)` — :287; the exclusive publish (`os.link`, else `O_CREAT | O_EXCL`) the two above share
-- `updated_at_stamp(old, raw)` — :90 and `raw_scalar(yaml_text, key)` :79; the `updated_at` bookkeeping in the file's own spelling, stamped only where the file carries the key ([[adr-0042]] decision 7)
-- `FileChanged` — re-exported from `pyrite/utils/atomic_write.py`
+- `create_entry_text(path, text, *, root)` — write a new entry file; refuses an existing target.
+- `publish_entry_text(path, text, *, expect, root, lock_timeout=LOCK_TIMEOUT)` — replace an existing file only if it still holds the expected bytes; otherwise raises `FileChanged`.
+- `move_entry_text(src, expect, dst, text, *, root, lock_timeout=LOCK_TIMEOUT)` — publish at a new path and remove the unchanged source as one operation.
+- `entry_file_state(path, *, root)` and `remove_entry_files(expected, *, root, lock_timeout=LOCK_TIMEOUT)` — inspect and conditionally remove entry-file names.
+- `updated_at_stamp(old, raw=None)` and `raw_scalar(yaml_text, key)` — preserve the spelling of timestamp values while updating them.
+- `FileChanged` — re-exported from `pyrite/utils/atomic_write.py`.
+
+The module also exports `entry_file_state` and `remove_entry_files`; see its `__all__`.
 
 ## Who calls it
 
-- `KBService._update` publishes an update (`pyrite/services/kb_service.py:1976`); `KBService` creates a file and the templated move through `create_entry_text` (:2370)
-- `KBRepository.save` (a create, `pyrite/storage/repository.py:878`), `rename` (`publish_entry_text`, in place) and the rename's link rewrite — see [[kb-repository]]
-- `SchemaService` `schema migrate` (`pyrite/services/schema_service.py:225`) and software-kb's `migrate-standards` (`extensions/software-kb/src/pyrite_software_kb/cli.py:810`, :822)
-- `ids pin` is the one writer outside it, listed in `ENTRY_FILE_WRITERS_NOT_YET_CONVERTED` in `tests/test_entry_file_writers_are_one_function.py`, the ratchet that fails when another module writes an entry file's bytes
+- `KBService` uses `publish_entry_text` for updates and `create_entry_text` for creates.
+- `KBRepository` uses the writer for repository saves and renames.
+- `SchemaService` and software-kb migrations use the common entry-file write path.
+- `ids pin` writes through `KBFiles.write_bytes` with the same expected-bytes compare; it is not an outstanding exception in `ENTRY_FILE_WRITERS_NOT_YET_CONVERTED`, which is empty.
 
 ## Related
 
