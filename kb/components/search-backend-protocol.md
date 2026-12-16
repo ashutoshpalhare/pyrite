@@ -12,43 +12,37 @@ tags:
 - protocol
 ---
 
-The pluggable index-layer abstraction. Defines 31 methods across entry CRUD, full-text search, semantic/vector search, graph traversal, tags, timeline, and folder queries. All index operations go through this protocol so backends can be swapped (SQLite ↔ Postgres).
+The pluggable index-layer abstraction. `SearchBackend` declares the contract used by index backends. It covers lifecycle, entry CRUD, listing and filtering, full-text and semantic search, graph traversal, tags, timeline, folder queries, and aggregate counts. The protocol currently declares 40 members; consult `pyrite/storage/backends/protocol.py` for the live contract rather than relying on a copied count.
 
 ## Key Methods
 
-**Entry CRUD**
-
-- `upsert_entry(entry_data)` — write/update an entry and sync sub-tables (links, tags, embeddings)
-- `delete_entry(entry_id, kb_name)` — remove entry and all sub-table data
-- `get_entry(entry_id, kb_name)` — fetch single entry as dict
+**Entry and listing**
+- `upsert_entry()`, `delete_entry()`, `get_entry()`, `get_entries()` — write, remove and retrieve indexed entries.
+- `list_entries()`, `count_entries()`, `get_distinct_types()` — list and count entries with supported filters.
 
 **Search**
+- `search()`, `search_by_tag()`, `search_by_date_range()`, `search_by_tag_prefix()` — keyword and metadata search.
+- `search_semantic()`, `upsert_embedding()`, `delete_embedding()`, `embedding_stats()` — vector search and embedding management.
 
-- `search(query, kb_name, ...)` — FTS5 full-text search with optional type/tag filters
-- `search_semantic(query_embedding, kb_name, ...)` — vector KNN search over stored embeddings
+**Graph and relationships**
+- `get_backlinks()`, `get_outlinks()`, `get_graph_data()` — graph traversal.
+- `get_edge_endpoints()`, `get_edges_by_endpoint()`, `get_edges_between()`, `get_refs_from()`, `get_refs_to()` — relationship and reference queries.
 
-**Graph**
-
-- `get_backlinks(entry_id, kb_name)` — entries linking TO this entry
-- `get_outlinks(entry_id, kb_name)` — entries this entry links TO
-- `get_graph_data(kb_name, ...)` — full graph nodes + edges for visualization
-
-**Aggregation**
-
-- `get_all_tags(kb_name)` — tag aggregation across the KB
-- `get_timeline(kb_name, ...)` — date-ordered event listing
+**Other queries**
+- `get_all_tags()`, `get_tags_as_dicts()`, `get_timeline()`, `list_entries_in_folder()`, `count_entries_in_folder()`, `get_global_counts()`.
 
 ## Implementors
 
-- `SQLiteBackend` (`pyrite/storage/backends/sqlite_backend.py`) — default backend using FTS5 + sqlite-vec
-- `PostgresBackend` (`pyrite/storage/backends/postgres_backend.py`) — backend using pg_vector. **Experimental in 0.25.x**: an existing Postgres database may not upgrade between releases ([#718](https://github.com/pyrite-wiki/pyrite/issues/718)); it says so once per process at construction.
+- `BaseBackend` (`pyrite/storage/backends/base_backend.py`) provides shared ORM/SQL behavior used by the concrete backends.
+- `SQLiteBackend` (`pyrite/storage/backends/sqlite_backend.py`) supplies SQLite-specific execution, link synchronization, FTS5 search and sqlite-vec embedding operations.
+- `PostgresBackend` (`pyrite/storage/backends/postgres_backend.py`) supplies PostgreSQL-specific execution, link synchronization, tsvector search and pgvector embedding operations. Its schema is upgraded through the Alembic chain when `ensure_schema()` runs; it is still experimental and is not selected by the product configuration today.
 
 ## Consumers
 
-- `PyriteDB` (`pyrite/storage/database.py`) — delegates all index reads/writes through this protocol
-- Embedding services — call `upsert_entry` to persist generated vectors
+- `PyriteDB` delegates index reads and writes through this protocol.
+- Embedding services use its embedding methods to persist and search generated vectors.
 
 ## Related
 
 - [[storage-layer]] — PyriteDB and the overall storage architecture
-- [[document-manager]] — write-path coordinator that triggers upserts
+- [[document-manager]] — write-path coordinator that triggers index updates
