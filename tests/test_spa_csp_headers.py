@@ -166,6 +166,10 @@ class TestSpaCspHonoursBuildHash:
             "hash" in rec.message.lower() and "index.html" in rec.message.lower()
             for rec in caplog.records
         ), [rec.message for rec in caplog.records]
+        assert any(
+            "Check csp.mode in web/vite.config.ts" in rec.message
+            for rec in caplog.records
+        ), [rec.message for rec in caplog.records]
 
     def test_present_build_hash_logs_no_warning_at_mount_time(self, tmp_path, caplog):
         import logging
