@@ -315,3 +315,40 @@ class TestAggregateOwnership:
 
         assert len(result["beneficial_owners"]) == 2
         assert result["total_identified_ownership"] == pytest.approx(81.0)
+
+class TestOwnershipPercentageValues:
+    """YAML percentage values may be null or numeric, not only strings."""
+
+    @pytest.mark.parametrize(
+        ("percentage", "expected"),
+        [
+            (None, 0.0),
+            ("", 0.0),
+            ("51%", 51.0),
+            ("51", 51.0),
+            (51, 51.0),
+            (50.5, 50.5),
+        ],
+    )
+    def test_percentage_values_are_parsed_without_crashing(self, db, percentage, expected):
+        _upsert_entity(db, "owner-a", "Owner A", "person")
+        _upsert_entity(db, "asset-b", "Asset B")
+        db.upsert_entry(
+            {
+                "id": "ownership-a-b",
+                "kb_name": KB_NAME,
+                "title": "Owner A owns Asset B",
+                "entry_type": "ownership",
+                "metadata": {
+                    "owner": "[[owner-a]]",
+                    "asset": "[[asset-b]]",
+                    "percentage": percentage,
+                },
+            }
+        )
+
+        result = trace_ownership_chain(db, KB_NAME, "asset-b")
+
+        assert len(result["chains"]) == 1
+        assert result["chains"][0]["effective_percentage"] == pytest.approx(expected)
+
