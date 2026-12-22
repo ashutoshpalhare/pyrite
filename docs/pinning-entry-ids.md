@@ -26,8 +26,11 @@ pyrite ids missing -k notes --format text
 
 Each line is a file's path and the id it has today. The command exits `0`
 when every file has an id (you are done: upgrade) and `3` when some do not.
-It also lists files it could not read (invalid YAML, no frontmatter), which
-it never changes; fix those by hand.
+It also lists files it could not read (invalid YAML, no frontmatter, or files
+whose declared type refuses their contents), which it never changes; fix those
+by hand. For an id-less file that does not load as its declared type, Pyrite
+still derives and reserves its read-side id, but does not write that id into
+the file until the file is fixed.
 
 If two files have one id, they are listed as a **collision**. Only one of
 them is reachable today: the other is shadowed. Step 3 is for those.
@@ -106,6 +109,9 @@ which case nothing was written.
   refused this way: add the line by hand).
 - Choose between two files that share an id.
 - Fill in an empty `id:` line (`id: ''`); it is reported, for you to edit.
+- Write into an id-less file that does not load as its declared type. Its
+derived read-side id is reserved so no other file takes it, but the file is
+left unchanged until you fix the load problem by hand.
 - Touch files Pyrite does not index: `README.md`, hidden files and folders,
   `_templates/`.
 - Write through a link. A symbolic link, a file inside a linked folder, a
