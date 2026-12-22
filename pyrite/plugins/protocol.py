@@ -81,8 +81,9 @@ class PyritePlugin(Protocol):
             Example: {"event": "investigation_event"}
 
         A create that names the core type in a KB this plugin is active for
-        (``get_kb_types``) stores the plugin's type instead -- in a KB whose
-        ``kb.yaml`` declares types, only when it declares both. Nothing else
+        (``get_kb_types``) stores the plugin's type instead. When the KB's
+        ``kb.yaml`` declares types, the stored (target) type must be declared;
+        the core type named by the mapping need not be declared. Nothing else
         maps a type: subclassing a core class does NOT (a ``NoteEntry``
         subclass that only reuses its fields leaves ``note`` alone). Checked
         at load: the key must be a core type, the value one of this plugin's
@@ -281,7 +282,7 @@ class PyritePlugin(Protocol):
 
         Returns:
             Dict mapping preset name to KB configuration dict.
-            Used by `pyrite-admin kb init --preset <name>` to scaffold a new KB.
+            Used by `pyrite init --template <name>` to scaffold a new KB.
             Each preset dict should match the structure of kb.yaml:
             {name, description, types, policies, validation, directories}
         """
