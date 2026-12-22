@@ -16,11 +16,14 @@ def _find_owners(all_ownership: list[dict[str, Any]], asset_id: str) -> list[dic
         meta = parse_meta(entry)
         asset_ref = meta.get("asset", "")
         if strip_wikilink(asset_ref) == asset_id:
-            pct_str = meta.get("percentage", "0")
-            # Handle "51%" or "51" formats
-            pct_str = pct_str.rstrip("%")
+            pct_value = meta.get("percentage")
+            # Empty YAML values are null; numeric values need no string cleanup.
+            if pct_value is None or pct_value == "":
+                pct_value = "0"
+            if isinstance(pct_value, str):
+                pct_value = pct_value.rstrip("%")
             try:
-                pct = float(pct_str)
+                pct = float(pct_value)
             except (ValueError, TypeError):
                 pct = 0.0
             results.append(
