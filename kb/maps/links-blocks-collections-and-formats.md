@@ -67,9 +67,12 @@ relationship an entry?", "what formats does Pyrite emit?". Layer 2 under
    per field and entry named. Not handled: `[[x|text]]`, `[[x#h]]`, `[[x^b]]`,
    a prefix with uppercase or `_`, unquoted YAML `[[x]]`. Only fields kb.yaml
    declares `object-ref` are indexed. **decided** [[adr-0008]]; spellings #1693.
-8. Output formats (json, markdown, yaml, csv, toon, text) come from one registry
-   behind `Accept` and `--format`; the file stays Markdown and YAML. Import
-   reuses the registry and is marked future. **decided** [[adr-0010]].
+8. The format registry provides JSON, Markdown, CSV, spreadsheet-safe CSV
+   (`csv-safe`, for explicit CLI use), and YAML serializers. Content negotiation
+   uses the negotiable formats (JSON, Markdown, CSV and YAML); `csv-safe` is
+   deliberately not negotiable. The CLI also has a `rich` terminal view outside
+   the registry. The file stays Markdown and YAML. Import reuses the registry
+   and is marked future. **decided** [[adr-0010]].
 9. Links may point up the durability ladder, never down: a durable entry must
    not link into an ephemeral KB. A QA rule enforces it. **accepted, not built**
    [[adr-0029]] section 3.
@@ -120,8 +123,13 @@ Paths: `pyrite/services/block_service.py`, `pyrite/services/wikilink_service.py`
   open defect on creating a collection in the web UI (#480).
 - The import pipeline of [[adr-0010]] section 7 is "future"; the link rule is
   unbuilt.
-- A hook still writes links (journalism-investigation's connection types); until
-  ADR-0042 and ADR-0045 are accepted, a save can add links the caller did not
-  send.
+- The journalism-investigation `before_save` hook still adds connection
+  links on create, and those links are written to the file. On update, a hook's
+  changed link appears in that write's index row but is not written to the file:
+  the old link remains on disk, and a reindex drops the new link. This is pinned
+  by `TestTheHooksLinkOnUpdateIsAKnownGap` in
+  `extensions/journalism-investigation/tests/test_auto_links.py`. ADR-0042
+  decision 4 and ADR-0045 decisions 3 and 7 are accepted; the implementation
+  still has this create/update divergence.
 - Not decided: path spelling of an id with `/`, which wikilinks and routes
   would need to accept (ADR-0042 question 4).
