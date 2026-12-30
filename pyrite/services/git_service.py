@@ -29,6 +29,11 @@ __all__ = ["GitOutcome", "GitRun", "GitService", "RemoteNotAllowedError", "run_g
 logger = logging.getLogger(__name__)
 
 _GITHUB_HOSTS = frozenset({"github.com", "www.github.com"})
+_GITHUB_API_BASE_URL = "https://api.github.com"
+_GITHUB_API_ACCEPT = "application/vnd.github+json"
+_GITHUB_API_TIMEOUT_SECONDS = 30
+_GITHUB_FORK_SUCCESS_STATUSES = frozenset({200, 202})
+_GITHUB_PULL_REQUEST_SUCCESS_STATUSES = frozenset({200, 201})
 
 
 def _is_github_host(parts: SplitResult | ParseResult) -> bool:
@@ -1587,6 +1592,53 @@ class GitService:
         )
 
     @staticmethod
+    def _github_post(
+        path: str,
+        token: str,
+        proxy: str | None,
+        what: str,
+        success_statuses: frozenset[int],
+        *,
+        json_body: dict | None = None,
+    ) -> tuple[bool, dict]:
+        """POST to the GitHub API using the caller's token and configured proxy.
+
+        Provider response text is logged on refusal but never returned. The
+        caller supplies the success statuses because GitHub's fork and pull
+        request endpoints have different successful response codes.
+        """
+        try:
+            import httpx  # noqa: F401 (only to say it is missing)
+        except ImportError:
+            return False, {"error": "httpx required for GitHub API operations"}
+
+        try:
+            with github_client(proxy=proxy) as client:
+                url = f"{_GITHUB_API_BASE_URL}{path}"
+                headers = {
+                    "Authorization": f"Bearer {token}",
+                    "Accept": _GITHUB_API_ACCEPT,
+                }
+                if json_body is None:
+                    response = client.post(
+                        url,
+                        headers=headers,
+                        timeout=_GITHUB_API_TIMEOUT_SECONDS,
+                    )
+                else:
+                    response = client.post(
+                        url,
+                        json=json_body,
+                        headers=headers,
+                        timeout=_GITHUB_API_TIMEOUT_SECONDS,
+                    )
+                if response.status_code in success_statuses:
+                    return True, response.json()
+                return False, GitService._provider_refusal(what, response)
+        except (subprocess.SubprocessError, OSError) as e:
+            return False, {"error": outside_text(e)}
+
+    @staticmethod
     def fork_repo(owner: str, repo: str, token: str, proxy: str | None = None) -> tuple[bool, dict]:
         """
         Fork a repo on GitHub via the API, with the caller's `token`; `proxy`
@@ -1596,31 +1648,20 @@ class GitService:
         on failure ``error`` (Pyrite's sentence with the HTTP status). The
         provider's own text is logged, never returned.
         """
-        try:
-            import httpx  # noqa: F401 (only to say it is missing)
-        except ImportError:
-            return False, {"error": "httpx required for GitHub API operations"}
-
-        try:
-            with github_client(proxy=proxy) as client:
-                response = client.post(
-                    f"https://api.github.com/repos/{owner}/{repo}/forks",
-                    headers={
-                        "Authorization": f"Bearer {token}",
-                        "Accept": "application/vnd.github+json",
-                    },
-                    timeout=30,
-                )
-                if response.status_code in (200, 202):
-                    data = response.json()
-                    # Only the fields Pyrite uses, never the provider's text.
-                    return True, {
-                        "clone_url": data.get("clone_url"),
-                        "full_name": data.get("full_name"),
-                    }
-                return False, GitService._provider_refusal("fork", response)
-        except (subprocess.SubprocessError, OSError) as e:
-            return False, {"error": outside_text(e)}
+        ok, data = GitService._github_post(
+            f"/repos/{owner}/{repo}/forks",
+            token,
+            proxy,
+            "fork",
+            _GITHUB_FORK_SUCCESS_STATUSES,
+        )
+        if not ok:
+            return False, data
+        # Only the fields Pyrite uses, never the provider's text.
+        return True, {
+            "clone_url": data.get("clone_url"),
+            "full_name": data.get("full_name"),
+        }
 
     @staticmethod
     def create_pull_request(
@@ -1649,36 +1690,25 @@ class GitService:
         Returns:
             (success, response_dict)
         """
-        try:
-            import httpx  # noqa: F401 (only to say it is missing)
-        except ImportError:
-            return False, {"error": "httpx required for GitHub API operations"}
-
-        try:
-            with github_client(proxy=proxy) as client:
-                response = client.post(
-                    f"https://api.github.com/repos/{owner}/{repo}/pulls",
-                    json={
-                        "title": title,
-                        "body": body,
-                        "head": head,
-                        "base": base,
-                    },
-                    headers={
-                        "Authorization": f"Bearer {token}",
-                        "Accept": "application/vnd.github+json",
-                    },
-                    timeout=30,
-                )
-                if response.status_code in (200, 201):
-                    data = response.json()
-                    return True, {
-                        "pr_url": data.get("html_url"),
-                        "pr_number": data.get("number"),
-                    }
-                return False, GitService._provider_refusal("pull request", response)
-        except (subprocess.SubprocessError, OSError) as e:
-            return False, {"error": outside_text(e)}
+        ok, data = GitService._github_post(
+            f"/repos/{owner}/{repo}/pulls",
+            token,
+            proxy,
+            "pull request",
+            _GITHUB_PULL_REQUEST_SUCCESS_STATUSES,
+            json_body={
+                "title": title,
+                "body": body,
+                "head": head,
+                "base": base,
+            },
+        )
+        if not ok:
+            return False, data
+        return True, {
+            "pr_url": data.get("html_url"),
+            "pr_number": data.get("number"),
+        }
 
     @staticmethod
     def _provider_refusal(what: str, response) -> dict:
